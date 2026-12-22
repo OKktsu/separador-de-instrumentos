@@ -2,6 +2,8 @@
 
 Jogue uma música e receba cada instrumento em um canal: voz, bateria, baixo, guitarra solo, guitarra base, piano e o resto.
 
+**[Abra a mesa com três músicas prontas](https://okktsu.github.io/separador-de-instrumentos/)**, sem instalar nada.
+
 ![A mesa de som com uma música separada](tela.jpg)
 
 - **Mesa:** volume, mudo e solo de cada instrumento.
@@ -48,6 +50,8 @@ O código é [MIT](LICENSE). Os modelos de IA não estão aqui e **não** são c
 | [Demucs](https://github.com/adefossez/demucs) | reforçar o baixo | código MIT, modelo treinado em dúvida |
 | [Mel-Band RoFormer de listra92](https://huggingface.co/listra92/MyModels) | dividir guitarra solo e base | OpenRAIL++ |
 | [Basic Pitch](https://github.com/spotify/basic-pitch) | ouvir as notas | Apache 2.0 |
+
+As músicas de exemplo em `docs/exemplos` são "Say You Will", "Sailor Vee" e "La", de Shane Ivers ([silvermansound.com](https://www.silvermansound.com)), sob [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.pt-br). Foram modificadas: cada instrumento virou um arquivo.
 
 As fontes Barlow Condensed (OFL) e Permanent Marker (Apache 2.0) estão em `static/fontes`, com suas licenças.
 

@@ -30,6 +30,8 @@ header{display:flex;align-items:center;gap:12px;min-height:49px}header .key{flex
 /* Título comprido quebra linha: cada linha é um pedaço de fita. */
 h1{font-size:30px;margin:0 auto 0 0;line-height:1.5;text-wrap:balance}h1 .tape{padding:0 16px;line-height:inherit;-webkit-box-decoration-break:clone;box-decoration-break:clone;overflow-wrap:anywhere}h1.longo{font-size:22px}
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:16px sans-serif;color:var(--escuro)}
+[data-exemplos] #drop{visibility:hidden}
+#cred{margin:0;font-size:17px;text-wrap:pretty}#cred a{color:inherit;text-underline-offset:3px}
 #msg{background:var(--botao);color:var(--claro);border-radius:6px;padding:12px 18px}
 
 #visor{flex:1 1 214px;min-height:214px;background:var(--visor);color:var(--claro);border:6px solid var(--chapa-escura);border-radius:10px;padding:14px 20px;display:grid}
@@ -156,6 +158,7 @@ header{position:relative}
   #adv{overflow:visible;padding:14px}#knobs{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}#dyn{grid-template-columns:minmax(0,1fr);padding:14px 16px}
   #tab{height:430px;flex:none}#tbar{flex-wrap:wrap}#tinfo{flex:1 0 100%}#tbar .key{padding:0 10px}
   #mst{position:fixed;inset:auto 0 0;z-index:8;border-radius:0;display:grid;grid-template-columns:auto 1fr auto auto;gap:10px;padding:10px 12px}
+  [data-exemplos] #mst{grid-template-columns:auto 1fr minmax(56px,auto)}[data-exemplos] #velb{grid-area:1/3}[data-exemplos] #gm{grid-area:1/1/2/3}
   #clock{padding:6px 12px}#now{font-size:26px}#total{font-size:15px}#play{height:auto;font-size:24px}#mst>.key{height:auto;min-height:50px}#rep{padding:0 10px}#rep .lg{display:none}
   /* No celular a velocidade fica ao lado do volume, pra sobrar espaço pro Tocar. */
   #pv{display:contents}#velb{order:-1;grid-area:1/4;height:44px;width:auto}
@@ -240,6 +243,7 @@ header{position:relative}
     <div id="menu" hidden><button id="mix" class="item">O mix do jeito que está</button><a id="zip" class="item">Todas as faixas separadas</a><p>Ou uma faixa só:</p><div id="uma"></div></div>
   </div>
 </section>
+<p id="cred" hidden></p>
 </main>
 <div id="aviso" role="status" hidden></div>
 
@@ -249,7 +253,9 @@ header{position:relative}
 {
 const $=id=>document.getElementById(id);
 // Na versão pública não há contas nem lista no servidor: este navegador lembra o código das músicas que enviou.
-const PUB=document.body.dataset.horas,minhas=l=>{try{if(l)localStorage.setItem('minhas',JSON.stringify(l));return JSON.parse(localStorage.getItem('minhas'))||[]}catch{return l||[]}};
+// Na demonstração as músicas já vêm prontas ao lado da página, sem servidor.
+const EX='exemplos' in document.body.dataset;
+const PUB=document.body.dataset.horas||EX,minhas=l=>{try{if(l)localStorage.setItem('minhas',JSON.stringify(l));return JSON.parse(localStorage.getItem('minhas'))||[]}catch{return l||[]}};
 // A página pode morar em outro endereço (API) e pedir uma senha pra enviar.
 const API=document.body.dataset.api||'';let senha='';try{senha=PUB&&localStorage.getItem('senha')||''}catch{}
 const tranca=()=>{const on=!!PUB&&'senha' in document.body.dataset&&!senha;$('entra').hidden=!on;$('pick').hidden=on;return on};
@@ -257,6 +263,7 @@ if(PUB){
   document.querySelector('.aba[data-v=tab]').remove();$('mins').textContent=document.body.dataset.minutos;
   $('priv').textContent='Tudo é apagado depois de '+PUB+' horas. Envie só música que você pode usar.';
 }
+if(EX){$('blib').textContent='Outras músicas';$('add').hidden=$('dl').hidden=true}
 const STEMS=[['vocals','Voz','#e5412d'],['drums','Bateria','#f2b632'],['bass','Baixo','#4fb4e6'],['guitar','Guitarra','#ee86a9'],['piano','Piano','#b5a2ee'],['other','Resto','#6ccb8e']];
 const COR={...Object.fromEntries(STEMS.map(s=>[s[0],s[2]])),'drums-2':'#f9dc93','bass-2':'#a3daf5','guitar-2':'#f8c6d8'};
 const FX={lo:0,mid:0,hi:0,pan:0,min:-60,max:0};
@@ -325,6 +332,7 @@ function dial(n,t,when){
 }
 
 async function api(url,opt){
+  if(EX)url=url.replace(/^\/api\/songs\/([^/]+)\/stems\/([^?]+).*/,'exemplos/$1/$2.mp3');
   let r;
   try{r=await fetch(API+url,opt)}catch{throw Error(PUB?'O servidor não respondeu. Tente de novo daqui a pouco.':'O servidor não respondeu. Veja se a janela do programa continua aberta.')}
   if(PUB&&r.status===401){senha='';try{localStorage.removeItem('senha')}catch{}tranca();view('drop')}
@@ -332,7 +340,8 @@ async function api(url,opt){
   return r;
 }
 async function refresh(){
-  if(PUB){
+  if(EX){if(!songs.length)songs=await(await api('exemplos/lista.json')).json()}
+  else if(PUB){
     const l=await Promise.all(minhas().map(id=>api('/api/songs/'+id).then(r=>r.json()).catch(e=>e.codigo===404?null:{id,name:'Música',status:'queued'})));
     songs=l.filter(Boolean);minhas(songs.map(s=>s.id));
   }else songs=await(await api('/api/songs')).json();
@@ -342,7 +351,7 @@ async function refresh(){
     d.className='mus';b.className='key nome';b.textContent=s.name+(s.status==='done'?'':s.status==='error'?' (falhou)':' (separando)');b.title=s.name;b.setAttribute('aria-current',s.id===cur);
     b.onclick=()=>{fecha();$('blib').focus();if(s.id!==cur){say('');open(s.id)}};
     x.className='key flat';x.textContent='Excluir';x.setAttribute('aria-label','Excluir '+s.name);x.disabled=s.status!=='done'&&s.status!=='error';x.onclick=()=>remove(s.id);
-    d.append(b,x);return d;
+    d.append(b);if(!EX)d.append(x);return d;
   }));
 }
 function view(id,name){
@@ -618,7 +627,7 @@ async function open(id){
 }
 async function watch(id,my){
   let s;
-  try{s=await(await api('/api/songs/'+id)).json()}
+  try{s=EX?songs.find(s=>s.id===id):await(await api('/api/songs/'+id)).json()}
   catch(e){if(my===token){say(e.message);if(e.codigo===404)view('drop');else timer=setTimeout(()=>watch(id,my),4000)}return}
   if(my!==token)return;
   if(s.status==='done'){await refresh();if(my===token)await load(s,my);return}
@@ -628,6 +637,11 @@ async function watch(id,my){
   $('bar').style.setProperty('--v',p+'%');$('bar').setAttribute('aria-valuenow',p);$('bar').hidden=bad;$('wdel').hidden=!bad;
   $('wtext').textContent=bad?s.error:s.status==='queued'?PUB?s.frente?s.frente===1?'Tem 1 música na sua frente.':'Tem '+s.frente+' músicas na sua frente.':'Já vai começar. Se o servidor estava dormindo, leva um minutinho.':'Começa assim que a música anterior terminar.':s.step==='Separando os instrumentos'?p+'% pronto':(s.step||'Começando')+'...';
   if(!bad)timer=setTimeout(()=>watch(id,my),PUB?2000:800);
+}
+// A licença das músicas pede o crédito à vista enquanto elas tocam.
+function credito(s){
+  const a=(t,h)=>Object.assign(document.createElement('a'),{textContent:t,href:h,target:'_blank',rel:'noopener'});
+  $('cred').replaceChildren(a(s.name,s.link),` de ${s.autor}, `,a(s.licenca,s.licenca_link),'. Os instrumentos foram separados por IA. ',a('Veja como foi feito','https://github.com/OKktsu/separador-de-instrumentos'));$('cred').hidden=false;
 }
 async function baixa(url,conta){
   const r=await api(url),t=+r.headers.get('Content-Length');
@@ -643,6 +657,7 @@ async function load(s,my){
     if(!out){out=ctx.createGain();out.connect(dynNode(ctx,-.3)).connect(ctx.destination)}
   }
   montar(s.faixas);enable(false);
+  if(EX)credito(s);
   try{
     const m=JSON.parse(localStorage.getItem('mesa:'+s.id));
     if(m){master=m.master??1;for(const t of tracks){const x=m.t[t.key]||m.t[t.key.split('-')[0]];if(x)Object.assign(t,{vol:x.vol,mute:x.mute,solo:x.solo,fx:{...FX,...x.fx}})}}
@@ -718,9 +733,9 @@ $('file').onchange=e=>upload(e.target.files[0]);
 $('play').onclick=toggle;$('vel').onchange=e=>{andamento(+e.target.value);$('play').focus()};$('wdel').onclick=()=>remove(cur);
 // Sem trecho marcado, repete os 10 segundos a partir da agulha.
 $('rep').onclick=()=>{if(loop)return setLoop(null);const a=Math.max(0,Math.min(pos(),dur-10));setLoop([a,Math.min(dur,a+10)])};
-addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('over')});
+addEventListener('dragover',e=>{e.preventDefault();if(!EX)document.body.classList.add('over')});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('over')});
-addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('over');upload(e.dataTransfer.files[0])});
+addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('over');if(!EX)upload(e.dataTransfer.files[0])});
 addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||e.target.tagName==='SELECT')return;
   if(e.key==='Escape'){const b=fecha();if(b)$(b).focus();else if(mode!=='mesa'){go('mesa');aba()}return}
