@@ -3,6 +3,7 @@
 Quem separa é o worker.py, que pode rodar em outra máquina: ele busca trabalho aqui com uma senha.
 Não há contas. O endereço de cada música é um código impossível de adivinhar, guardado no navegador de quem enviou.
 """
+import asyncio
 import hmac
 import json
 import os
@@ -13,9 +14,11 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -23,6 +26,8 @@ env = os.environ.get
 STATIC = Path(env("STATIC", Path(__file__).parent.parent / "static"))
 DADOS = Path(env("DADOS", Path(__file__).parent / "dados"))
 SENHA = env("WORKER_SENHA", "")
+ENTRADA = env("SENHA_ENTRADA", "")             # se definida, só quem sabe a senha envia música
+SITE = env("SITE", "").rstrip("/")             # endereço da página, quando ela mora em outro lugar
 HORAS = float(env("HORAS", "24"))              # depois disso tudo é apagado
 MAX_MB = int(env("MAX_MB", "100"))
 MAX_MINUTOS = int(env("MAX_MINUTOS", "10"))    # quem confere é o worker
@@ -35,7 +40,13 @@ TENTATIVAS = 2
 
 if len(SENHA) < 24:
     raise SystemExit("Defina WORKER_SENHA com pelo menos 24 caracteres (a mesma no worker).")
+if ENTRADA and len(ENTRADA) < 10:
+    raise SystemExit("SENHA_ENTRADA precisa ter pelo menos 10 caracteres.")
 DADOS.mkdir(parents=True, exist_ok=True)
+ORIGEM = "/".join(SITE.split("/")[:3])  # https://nome.github.io/projeto -> https://nome.github.io
+acordar = None         # quem hospeda pode pôr aqui a função que liga um worker que dorme
+CHAMADAS, ESPERA = 4, float(env("ESPERA", "180"))  # quantas vezes chama o worker, e de quanto em quanto tempo
+chamada = {"vezes": 0, "quando": 0.0}
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 jobs: dict[str, dict] = {}
@@ -64,6 +75,7 @@ def ler_guardadas():
         if pasta.is_dir() and ID.fullmatch(pasta.name):
             try:
                 job = json.loads((pasta / "info.json").read_text("utf-8"))
+                job["visto"] = time.time()  # o worker pode ter continuado enquanto a API reiniciava
                 jobs[job["id"]] = job
             except (OSError, ValueError, KeyError):
                 shutil.rmtree(pasta, ignore_errors=True)  # envio que ficou pela metade
@@ -87,6 +99,26 @@ def faxina():
                 del visitas[ip]
 
 
+def chamar():
+    """Liga o worker se há música esperando e ninguém trabalhando. Desiste depois de algumas vezes, pra não gastar à toa."""
+    with trava:
+        fila = [j for j in jobs.values() if j["status"] == "queued"]
+        if not acordar or not fila or any(j["status"] == "working" for j in jobs.values()):
+            return
+        if time.time() - chamada["quando"] < ESPERA:
+            return
+        if chamada["vezes"] >= CHAMADAS:
+            for j in fila:
+                falhar(j, "Não consegui ligar o worker. Tente de novo mais tarde.")
+            chamada.update(vezes=0, quando=0.0)
+            return
+        chamada.update(vezes=chamada["vezes"] + 1, quando=time.time())
+    try:
+        acordar()
+    except Exception as e:
+        print("acordar:", repr(e))
+
+
 def soltar(j, erro):
     if j["tentativas"] >= TENTATIVAS:
         falhar(j, erro)
@@ -107,6 +139,7 @@ def ronda():
     while True:
         try:
             faxina()
+            chamar()
         except Exception as e:
             print("faxina:", repr(e))
         time.sleep(min(30, SUMIU / 3))
@@ -116,12 +149,19 @@ ler_guardadas()
 threading.Thread(target=ronda, daemon=True).start()
 
 
+def senha_certa(request):
+    return not ENTRADA or hmac.compare_digest(unquote(request.headers.get("x-senha", "")).encode(), ENTRADA.encode())
+
+
 @app.middleware("http")
 async def cuidados(request: Request, call_next):
     if request.method not in ("GET", "HEAD"):
         origem = request.headers.get("origin")
-        if origem and origem.split("://")[-1] != request.headers.get("host"):
+        if origem and origem != ORIGEM and origem.split("://")[-1] != request.headers.get("host"):
             return JSONResponse({"detail": "Origem não permitida."}, 403)
+        if request.url.path == "/api/songs" and not senha_certa(request):
+            await asyncio.sleep(1)  # deixa lento tentar adivinhar
+            return JSONResponse({"detail": "Senha errada."}, 401)
         if request.url.path == "/api/songs":  # barra antes de receber o arquivo
             tam = request.headers.get("content-length", "")
             if not tam.isdigit():
@@ -140,6 +180,8 @@ async def cuidados(request: Request, call_next):
 
 
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=env("HOSTS", "localhost,127.0.0.1").split(","))
+if ORIGEM:
+    app.add_middleware(CORSMiddleware, allow_origins=[ORIGEM], allow_methods=["GET", "POST", "DELETE"], allow_headers=["X-Senha"], max_age=3600)
 app.mount("/fontes", StaticFiles(directory=STATIC / "fontes"))
 
 
@@ -147,9 +189,11 @@ app.mount("/fontes", StaticFiles(directory=STATIC / "fontes"))
 
 @app.get("/")
 def pagina():
+    if SITE:
+        return RedirectResponse(SITE + "/")
     html = (STATIC / "index.html").read_text("utf-8")
     horas = f"{HORAS:g}"
-    html = html.replace('<body class="idle">', f'<body class="idle" data-horas="{horas}" data-minutos="{MAX_MINUTOS}" data-mb="{MAX_MB}">')
+    html = html.replace('<body class="idle">', f'<body class="idle" data-horas="{horas}" data-minutos="{MAX_MINUTOS}" data-mb="{MAX_MB}"{" data-senha" if ENTRADA else ""}>')
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -180,9 +224,17 @@ def pode_enviar(ip):
         raise HTTPException(503, "O servidor está sem espaço agora. Tente mais tarde.")
 
 
+@app.get("/api/limites")
+def limites():
+    return {"horas": HORAS, "minutos": MAX_MINUTOS, "mb": MAX_MB, "senha": bool(ENTRADA)}
+
+
 @app.get("/api/pode")
-def pode(request: Request):
+async def pode(request: Request):
     """A página pergunta antes de subir o arquivo, pra pessoa não esperar o envio à toa."""
+    if not senha_certa(request):
+        await asyncio.sleep(1)
+        raise HTTPException(401, "Senha errada.")
     pode_enviar(request.client.host)
     return {"ok": True}
 
@@ -210,6 +262,7 @@ def enviar(request: Request, file: UploadFile = File(...)):
         jobs.pop(sid, None)
         shutil.rmtree(pasta, ignore_errors=True)
         raise
+    chamar()
     return publico(job)
 
 
@@ -238,12 +291,17 @@ def limpo(nome):
 
 
 @app.get("/api/songs/{sid}/stems/{faixa}")
-def faixa(sid: str, faixa: str, download: bool = False):
+def faixa(sid: str, faixa: str, download: bool = False, leve: bool = False):
     j = achar(sid, True)
     nome = next((f["nome"] for f in j["faixas"] if f["key"] == faixa), None)
     if not nome:
         raise HTTPException(404, "Faixa não encontrada.")
-    return FileResponse(DADOS / sid / f"{faixa}.flac", media_type="audio/flac",
+    # A faixa nunca muda, então o navegador pode guardar e abrir na hora da próxima vez.
+    guarda = {"Cache-Control": f"private, max-age={int(HORAS * 3600)}, immutable"}
+    ogg = DADOS / sid / f"{faixa}.ogg"
+    if leve and not download and ogg.exists():
+        return FileResponse(ogg, media_type="audio/ogg", headers=guarda)
+    return FileResponse(DADOS / sid / f"{faixa}.flac", media_type="audio/flac", headers=guarda,
                         filename=f"{limpo(j['name'])} - {nome.lower()}.flac" if download else None)
 
 
@@ -283,6 +341,7 @@ def proxima():
         if not fila:
             return Response(status_code=204)
         j = fila[0]
+        chamada.update(vezes=0, quando=0.0)  # o worker está de pé
         j.update(status="working", step="Começando", progress=0, vez=secrets.token_hex(8), visto=time.time(), tentativas=j["tentativas"] + 1)
         salvar(j)
         return {"id": j["id"], "vez": j["vez"], "file": j["file"], "minutos": MAX_MINUTOS}
@@ -301,16 +360,17 @@ def andamento(sid: str, vez: str, d: dict):
 
 
 @app.put("/worker/{sid}/{vez}/{faixa}", dependencies=[Depends(do_worker)])
-async def receber(sid: str, vez: str, faixa: str, request: Request):
+async def receber(sid: str, vez: str, faixa: str, request: Request, leve: bool = False):
     na_mao(sid, vez)
     if not FAIXA.fullmatch(faixa):
         raise HTTPException(400, "Nome de faixa inválido.")
-    tmp = DADOS / sid / f"{faixa}.tmp"
+    nome = f"{faixa}.ogg" if leve else f"{faixa}.flac"
+    tmp = DADOS / sid / f"{nome}.tmp"
     with open(tmp, "wb") as out:
         async for parte in request.stream():
             out.write(parte)
     na_mao(sid, vez)
-    tmp.replace(DADOS / sid / f"{faixa}.flac")
+    tmp.replace(DADOS / sid / nome)
     return {"ok": True}
 
 

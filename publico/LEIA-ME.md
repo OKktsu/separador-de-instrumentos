@@ -15,7 +15,11 @@ O código deste projeto não inclui os modelos de IA, e a licença deles **não 
 | BS-RoFormer SW | Licença marcada como desconhecida. |
 | Guitarra solo/base | [OpenRAIL++](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md): permite oferecer como serviço, desde que as restrições de uso dela sejam repassadas a quem usa o site. |
 
-## Rodar
+## Hospedar de graça
+
+O [passo a passo com Modal e GitHub Pages](MODAL.md) usa o crédito mensal grátis do Modal.
+
+## Rodar em servidor próprio
 
 Baixe os modelos com `python baixar_modelos.py`, na pasta principal.
 
@@ -41,6 +45,8 @@ Ponha a API atrás de um proxy com HTTPS e informe o endereço dele em `PROXY`, 
 | `MAX_MB` / `MAX_MINUTOS` | 100 / 10 | tamanho e duração da música |
 | `POR_VISITANTE` / `POR_DIA` | 2 / 10 | músicas ao mesmo tempo e por dia |
 | `MAX_FILA` / `MAX_DISCO_GB` | 30 / 20 | tamanho da fila e espaço em disco |
+| `SENHA_ENTRADA` | vazio | senha para enviar música, com 10 caracteres ou mais |
+| `SITE` | vazio | endereço da página, se ela mora em outro lugar ([montar_site.py](montar_site.py)) |
 | `HOSTS` | localhost | endereços aceitos, separados por vírgula |
 
 Rode só uma cópia da API. Workers podem ser vários.

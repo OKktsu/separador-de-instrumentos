@@ -48,6 +48,7 @@ canvas:first-child{opacity:.45}
 #loop{position:absolute;inset-block:0;background:#f3f6f733;border-inline:2px solid var(--fita)}
 .say{place-self:center;text-align:center;display:grid;justify-items:center;gap:14px;max-width:640px;padding:12px 0}
 .say h2{font-size:clamp(34px,4.4vw,58px);line-height:1.05;font-weight:600;margin:0;overflow-wrap:anywhere;text-wrap:balance}
+#entra{display:flex;gap:8px;max-width:100%}#entra[hidden]{display:none}#entra input{font:500 18px/1 "Barlow Condensed","Arial Narrow",sans-serif;height:44px;width:200px;min-width:0;padding:0 12px;border:0;border-radius:5px;background:#fff;color:var(--escuro)}
 .say p{margin:0;font-size:20px;color:#c9d6dc;text-wrap:pretty}
 #bar{width:min(560px,100%);height:26px;--seg:repeating-linear-gradient(90deg,#000 0 10px,#0000 10px 14px);-webkit-mask:var(--seg);mask:var(--seg);background:linear-gradient(90deg,var(--verde) var(--v,0%),var(--chapa-escura) 0)}
 
@@ -177,6 +178,7 @@ header{position:relative}
   <div class="say" id="drop">
     <h2>Solte uma música aqui</h2>
     <p>Ela vira até sete canais: voz, bateria, baixo, guitarra solo, guitarra base, piano e o resto. Aceita MP3, WAV, FLAC, M4A e outros, até <span id="mins">15</span> minutos.</p>
+    <form id="entra" hidden><input id="senha" type="password" placeholder="Senha" aria-label="Senha" autocomplete="current-password" required><button class="key">Entrar</button></form>
     <button id="pick" class="key">Escolher arquivo</button>
     <p id="priv">Tudo roda no seu computador. A música não vai pra internet.</p>
   </div>
@@ -248,6 +250,9 @@ header{position:relative}
 const $=id=>document.getElementById(id);
 // Na versão pública não há contas nem lista no servidor: este navegador lembra o código das músicas que enviou.
 const PUB=document.body.dataset.horas,minhas=l=>{try{if(l)localStorage.setItem('minhas',JSON.stringify(l));return JSON.parse(localStorage.getItem('minhas'))||[]}catch{return l||[]}};
+// A página pode morar em outro endereço (API) e pedir uma senha pra enviar.
+const API=document.body.dataset.api||'';let senha='';try{senha=PUB&&localStorage.getItem('senha')||''}catch{}
+const tranca=()=>{const on=!!PUB&&'senha' in document.body.dataset&&!senha;$('entra').hidden=!on;$('pick').hidden=on;return on};
 if(PUB){
   document.querySelector('.aba[data-v=tab]').remove();$('mins').textContent=document.body.dataset.minutos;
   $('priv').textContent='Tudo é apagado depois de '+PUB+' horas. Envie só música que você pode usar.';
@@ -321,7 +326,8 @@ function dial(n,t,when){
 
 async function api(url,opt){
   let r;
-  try{r=await fetch(url,opt)}catch{throw Error('O servidor não respondeu. Veja se a janela do programa continua aberta.')}
+  try{r=await fetch(API+url,opt)}catch{throw Error(PUB?'O servidor não respondeu. Tente de novo daqui a pouco.':'O servidor não respondeu. Veja se a janela do programa continua aberta.')}
+  if(PUB&&r.status===401){senha='';try{localStorage.removeItem('senha')}catch{}tranca();view('drop')}
   if(!r.ok){let d;try{d=(await r.json()).detail}catch{}throw Object.assign(Error(typeof d==='string'?d:'Algo deu errado (erro '+r.status+').'),{codigo:r.status})}
   return r;
 }
@@ -505,8 +511,8 @@ const abre=(b,m)=>{const vai=$(m).hidden;fecha();$(m).hidden=!vai;$(b).setAttrib
 addEventListener('pointerdown',e=>{if(!e.target.closest('#lib,#menu,#blib,#dl'))fecha()},true);
 $('blib').onclick=()=>{if(abre('blib','lib'))refresh().catch(e=>say(e.message))};
 $('dl').onclick=()=>{
-  $('mix').disabled=!ready;$('zip').href=`/api/songs/${cur}/zip`;
-  $('uma').replaceChildren(...tracks.map(t=>{const a=document.createElement('a');a.className='tape';a.textContent=t.name;a.href=`/api/songs/${cur}/stems/${t.key}?download=1`;return a}));
+  $('mix').disabled=!ready;$('zip').href=`${API}/api/songs/${cur}/zip`;
+  $('uma').replaceChildren(...tracks.map(t=>{const a=document.createElement('a');a.className='tape';a.textContent=t.name;a.href=`${API}/api/songs/${cur}/stems/${t.key}?download=1`;return a}));
   abre('dl','menu');
 };
 $('menu').addEventListener('click',e=>{if(e.target.closest('a,button'))fecha()});
@@ -620,8 +626,16 @@ async function watch(id,my){
   view('work',s.name);
   $('wname').textContent=bad?'Não deu pra separar':s.status==='queued'?'Na fila':'Separando os instrumentos';
   $('bar').style.setProperty('--v',p+'%');$('bar').setAttribute('aria-valuenow',p);$('bar').hidden=bad;$('wdel').hidden=!bad;
-  $('wtext').textContent=bad?s.error:s.status==='queued'?PUB?s.frente?s.frente===1?'Tem 1 música na sua frente.':'Tem '+s.frente+' músicas na sua frente.':'Já vai começar.':'Começa assim que a música anterior terminar.':s.step==='Separando os instrumentos'?p+'% pronto':(s.step||'Começando')+'...';
+  $('wtext').textContent=bad?s.error:s.status==='queued'?PUB?s.frente?s.frente===1?'Tem 1 música na sua frente.':'Tem '+s.frente+' músicas na sua frente.':'Já vai começar. Se o servidor estava dormindo, leva um minutinho.':'Começa assim que a música anterior terminar.':s.step==='Separando os instrumentos'?p+'% pronto':(s.step||'Começando')+'...';
   if(!bad)timer=setTimeout(()=>watch(id,my),PUB?2000:800);
+}
+async function baixa(url,conta){
+  const r=await api(url),t=+r.headers.get('Content-Length');
+  if(!t||!r.body)return r.arrayBuffer();
+  conta(0,t);
+  const l=r.body.getReader(),p=[];
+  for(let x;!(x=await l.read()).done;){p.push(x.value);conta(x.value.length)}
+  return new Blob(p).arrayBuffer();
 }
 async function load(s,my){
   if(!out){
@@ -640,11 +654,13 @@ async function load(s,my){
   }
   view('lanes',s.name);if(mode==='tab')tablatura();mixer();tracks.forEach(draw);paint();
   $('play').textContent='Carregando';
+  let tem=0,todo=0,n=0;
+  const conta=(b,t)=>{tem+=b;if(t){todo+=t;n++}if(PUB&&my===token&&n===tracks.length)$('play').textContent=Math.min(99,Math.floor(tem/todo*100))+'%'};
   try{
     await Promise.all(tracks.map(async t=>{
-      const b=await(await api(`/api/songs/${s.id}/stems/${t.key}`)).arrayBuffer();
-      if(my!==token)return;
-      const d=await ctx.decodeAudioData(b);if(my===token)t.buf=d;
+      const u=`/api/songs/${s.id}/stems/${t.key}`,pega=async u=>ctx.decodeAudioData(await baixa(u,conta));
+      const d=await(PUB?pega(u+'?leve=1').catch(e=>{if(my!==token||e.name!=='EncodingError')throw e;return pega(u)}):pega(u));
+      if(my===token)t.buf=d;
     }));
   }catch(e){if(my===token)say('Não consegui carregar as faixas. '+e.message);return}
   if(my!==token)return;
@@ -653,13 +669,15 @@ async function load(s,my){
 
 async function upload(f){
   if(!f)return;say('');
+  const h=PUB?{headers:{'X-Senha':encodeURIComponent(senha)}}:{};
   if(PUB)try{
+    if(tranca()){view('drop');throw Error('Digite a senha primeiro.')}
     if(f.size>document.body.dataset.mb*2**20)throw Error('O arquivo passa de '+document.body.dataset.mb+' MB.');
-    await api('/api/pode');
+    await api('/api/pode',h);
   }catch(e){$('file').value='';return say(e.message)}
   const fd=new FormData();fd.append('file',f);
   $('add').disabled=$('pick').disabled=true;
-  try{const s=await(await api('/api/songs',{method:'POST',body:fd})).json();if(PUB)minhas([s.id,...minhas()]);await refresh();await open(s.id)}
+  try{const s=await(await api('/api/songs',{method:'POST',body:fd,...h})).json();if(PUB)minhas([s.id,...minhas()]);await refresh();await open(s.id)}
   catch(e){say(e.message)}
   $('add').disabled=$('pick').disabled=false;$('file').value='';
 }
@@ -689,6 +707,11 @@ $('mix').onclick=async()=>{
   try{const a=document.createElement('a');a.href=URL.createObjectURL(await renderMix());a.download=name+' (mix).wav';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
   catch(e){say('Não consegui gerar o mix. '+e.message)}
   b.disabled=!ready;b.textContent='Baixar';
+};
+tranca();$('entra').onsubmit=async e=>{
+  e.preventDefault();senha=$('senha').value;say('');
+  try{await api('/api/pode',{headers:{'X-Senha':encodeURIComponent(senha)}})}catch(x){if(!x.codigo)senha='';if(!senha)return say(x.message)}
+  try{localStorage.setItem('senha',senha)}catch{}$('senha').value='';tranca();$('pick').focus();
 };
 $('add').onclick=$('pick').onclick=()=>{fecha();$('file').click()};
 $('file').onchange=e=>upload(e.target.files[0]);
