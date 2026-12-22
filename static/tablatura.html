@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tablatura</title>
+<style>
+@font-face{font-family:"Barlow Condensed";font-weight:500;src:url(/fontes/BarlowCondensed-Medium.ttf)}
+@font-face{font-family:"Barlow Condensed";font-weight:600;src:url(/fontes/BarlowCondensed-SemiBold.ttf)}
+@font-face{font-family:"Permanent Marker";src:url(/fontes/PermanentMarker-Regular.ttf)}
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#fbfaf4;color:#16212a;font:500 18px/1.35 "Barlow Condensed","Arial Narrow",sans-serif}
+main{max-width:1280px;margin:0 auto;padding:6px max(14px,2.4vw) 40px}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:1;background:#fbfaf4;padding:12px 0}.pdf header{position:static}
+h1{font:400 28px/1.35 "Permanent Marker","Segoe Print",cursive;background:#efe3b4;padding:4px 18px;margin:0 auto 0 0;overflow-wrap:anywhere}
+.key{font:600 18px/1 "Barlow Condensed","Arial Narrow",sans-serif;color:#16212a;background:#dfe6ea;border:0;border-radius:5px;height:44px;padding:0 14px;cursor:pointer;position:relative;display:inline-flex;align-items:center}
+.key:hover{background:#cfd9de}.key:disabled{opacity:.6}
+:focus-visible,.key:focus-within{outline:3px solid #16212a;outline-offset:2px}
+.key select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.tinfo{margin:14px 0 6px;font-size:20px;font-weight:600}
+.folha{position:relative;cursor:pointer}.folha svg{display:block}
+.folha text{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:600}.folha .mu{font-family:"Segoe UI Symbol","Noto Music","Apple Symbols",sans-serif;font-weight:400}
+.agulha{position:absolute;left:0;top:0;width:3px;background:#c22f1e;pointer-events:none}
+.pdf main{width:1040px;max-width:none;padding:0}.pdf .key,.pdf .agulha{display:none}
+@media(max-width:640px){header{position:static}h1{font-size:22px;flex:1 1 100%}}
+@media print{header{position:static;padding:0;background:none}@page{size:A4;margin:12mm 11mm}body{background:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}main,.pdf main{width:100%;max-width:none;padding:0}.key,.agulha{display:none!important}.folha svg{width:100%;height:auto;break-inside:avoid}h1{font-size:22px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1 id="nome">Tablatura</h1>
+  <button id="pdf" class="key">Baixar PDF</button>
+  <label class="key">Outros formatos<select id="mais" aria-label="Outros formatos"><option value="">Escolha</option><option value="musicxml">Partitura pra editar (MuseScore)</option><option value="mid">MIDI</option></select></label>
+</header>
+<div id="papel"></div>
+</main>
+<script src="/tab.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),u=new URLSearchParams(location.search),id=u.get('musica'),inst=u.get('inst');
+u.delete('musica');u.delete('inst');const pdf=u.has('pdf');u.delete('pdf');if(pdf)document.documentElement.classList.add('pdf');
+const url=(x='')=>`/api/songs/${encodeURIComponent(id)}/tablatura/${encodeURIComponent(inst)}${x}?${u}`;
+const canal=new BroadcastChannel('mesa');
+const t=Tablatura($('papel'),p=>canal.postMessage({id,pular:p}));
+// Acompanha a mesa quando ela está tocando esta música em outra janela.
+let p=0,em=0,toca=false,vel=1;
+canal.onmessage=e=>{const m=e.data;if(m.id!==id||m.p==null)return;p=m.p;vel=m.v||1;em=performance.now();const era=toca;toca=m.toca;if(!toca)t.follow(p,false);else if(!era)requestAnimationFrame(anda)};
+function anda(){if(!toca)return;t.follow(p+Math.min(1.5,(performance.now()-em)/1000)*vel,true);requestAnimationFrame(anda)}
+addEventListener('keydown',e=>{if(e.code==='Space'&&!e.target.closest('button,select')){e.preventDefault();canal.postMessage({id,tocar:true})}});
+const falha=e=>t.say('Não deu certo. '+e.message);
+$('pdf').onclick=()=>baixar($('pdf'),url('/pdf'),'Gerando PDF').catch(falha);
+$('mais').onchange=e=>{const v=e.target.value;e.target.value='';if(v){const a=document.createElement('a');a.href=url('/'+v);a.download='';a.click()}};
+(async()=>{
+  t.say('Abrindo a tablatura...');
+  const r=await fetch(url());if(!r.ok)throw Error((await r.json().catch(()=>({}))).detail||'Erro '+r.status);
+  const d=await r.json();$('nome').textContent=d.musica;document.title=d.musica+' - '+d.nome;
+  await Promise.all(['500 18px "Barlow Condensed"','600 18px "Barlow Condensed"','28px "Permanent Marker"'].map(f=>document.fonts.load(f)));
+  t.set(d);canal.postMessage({id,oi:true});
+})().catch(falha);
+}
+</script>
+</body>
+</html>

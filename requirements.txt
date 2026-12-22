@@ -1,0 +1,10 @@
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.8.0+cu128
+demucs==4.1.0
+fastapi
+uvicorn
+python-multipart
+soundfile
+imageio-ffmpeg
+bs-roformer-infer==0.1.5
+onnxruntime==1.32.0

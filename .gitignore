@@ -1,0 +1,7 @@
+.venv/
+musicas/
+modelos/
+publico/dados/
+__pycache__/
+*.env
+prototipo-fluxo.html
