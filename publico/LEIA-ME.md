@@ -1,6 +1,6 @@
 # Versão pública
 
-A pessoa joga uma música, o worker separa, ela escuta e baixa as faixas. Sem conta. Tudo é apagado depois de 24 horas.
+A pessoa joga uma música, o worker separa, ela escuta e baixa as faixas. Sem conta: o dono tem uma senha, os convidados têm convites. Tudo é apagado depois de 24 horas.
 
 - `api.py`: site, fila e entrega dos arquivos. Leve, roda em qualquer servidor.
 - `worker.py`: faz a separação. Precisa de placa de vídeo NVIDIA. Ele é que procura a API, então não precisa abrir porta.
@@ -45,8 +45,15 @@ Ponha a API atrás de um proxy com HTTPS e informe o endereço dele em `PROXY`, 
 | `MAX_MB` / `MAX_MINUTOS` | 100 / 10 | tamanho e duração da música |
 | `POR_VISITANTE` / `POR_DIA` | 2 / 10 | músicas ao mesmo tempo e por dia |
 | `MAX_FILA` / `MAX_DISCO_GB` | 30 / 20 | tamanho da fila e espaço em disco |
-| `SENHA_ENTRADA` | vazio | senha para enviar música, com 10 caracteres ou mais |
+| `SENHA_ENTRADA` | vazio | senha do dono, com 10 caracteres ou mais; sem ela, qualquer um envia |
+| `TESTE_DIA` / `TESTE_CADA` | 0 / 1 | com senha definida, músicas por dia para quem não tem senha nem convite: no total e por visitante. 0 deixa fechado |
 | `SITE` | vazio | endereço da página, se ela mora em outro lugar ([montar_site.py](montar_site.py)) |
 | `HOSTS` | localhost | endereços aceitos, separados por vírgula |
+
+## Convites
+
+Quem entra com a senha do dono vê o botão **Convites** em *Minhas músicas*. Cada convite é um link que vale um número de músicas e pode ser excluído quando quiser. O servidor guarda só um resumo do código, então o link aparece uma vez.
+
+Nenhuma senha fica no código nem no Git: elas são variáveis do servidor.
 
 Rode só uma cópia da API. Workers podem ser vários.

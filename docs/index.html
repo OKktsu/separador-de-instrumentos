@@ -38,6 +38,11 @@ h1{font-size:30px;margin:0 auto 0 0;line-height:1.5;text-wrap:balance}h1 .tape{p
 .pick select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:16px sans-serif;color:var(--escuro)}
 [data-exemplos] #drop{visibility:hidden}
 #cred{margin:0;font-size:17px;text-wrap:pretty}#cred a{color:inherit;text-underline-offset:3px}
+.resta{margin:0;font-size:18px}
+#conv{width:min(480px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;border:0;border-radius:10px;padding:20px;background:var(--chapa-escura);color:var(--claro);font-size:18px}#conv::backdrop{background:#0d1a21b3}
+#conv[open],#conv form,#cpronto,#clista{display:grid;gap:12px}#conv h2{margin:0;font-size:28px;line-height:1.1}#conv p{margin:0;text-wrap:pretty}
+#conv label{display:grid;gap:4px}#conv input{font:500 18px/1 "Barlow Condensed","Arial Narrow",sans-serif;height:44px;width:100%;min-width:0;padding:0 12px;border:0;border-radius:5px;background:#fff;color:var(--escuro)}
+#cpronto div{display:flex;gap:8px}#cpronto .key{flex:1}#clista div{display:flex;align-items:center;gap:10px}#clista span{flex:1;min-width:0;overflow-wrap:anywhere}#clista small{font-size:16px;color:#c9d6dc;white-space:nowrap}
 #msg{background:var(--botao);color:var(--claro);border-radius:6px;padding:12px 18px}
 
 #visor{flex:1 1 214px;min-height:214px;background:var(--visor);color:var(--claro);border:6px solid var(--chapa-escura);border-radius:10px;padding:14px 20px;display:grid}
@@ -178,7 +183,7 @@ header{position:relative}
 <header>
   <h1 id="h1"><span class="tape" id="title">Separador de instrumentos</span></h1>
   <button id="blib" class="key" aria-expanded="false" aria-controls="lib" hidden>Minhas músicas</button>
-  <div id="lib" hidden><div id="llista"></div><button id="add" class="key red">Nova música</button></div>
+  <div id="lib" hidden><div id="llista"></div><p class="resta" hidden></p><button id="add" class="key red">Nova música</button><button id="bconv" class="key" hidden>Convites</button></div>
   <input id="file" type="file" accept="audio/*,video/mp4,.mp3,.wav,.flac,.m4a,.ogg,.opus,.aac,.wma" hidden>
 </header>
 <div id="msg" role="alert" hidden></div>
@@ -187,8 +192,10 @@ header{position:relative}
   <div class="say" id="drop">
     <h2>Solte uma música aqui</h2>
     <p>Ela vira até sete canais: voz, bateria, baixo, guitarra solo, guitarra base, piano e o resto. Aceita MP3, WAV, FLAC, M4A e outros, até <span id="mins">15</span> minutos.</p>
-    <form id="entra" hidden><input id="senha" type="password" placeholder="Senha" aria-label="Senha" autocomplete="current-password" required><button class="key">Entrar</button></form>
+    <form id="entra" hidden><input id="senha" type="password" placeholder="Senha ou convite" aria-label="Senha ou convite" autocomplete="current-password" required><button class="key">Entrar</button></form>
     <button id="pick" class="key">Escolher arquivo</button>
+    <p class="resta" hidden></p>
+    <button id="tenho" class="key flat" hidden>Tenho um convite</button>
     <p id="priv">Tudo roda no seu computador. A música não vai pra internet.</p>
   </div>
   <div class="say" id="work" hidden>
@@ -252,6 +259,22 @@ header{position:relative}
 <p id="cred" hidden></p>
 </main>
 <div id="aviso" role="status" hidden></div>
+<dialog id="conv" aria-labelledby="convt">
+  <h2 id="convt">Convites</h2>
+  <form id="cnovo">
+    <p>A pessoa abre o link e já pode enviar as músicas dela.</p>
+    <label>Para quem<input id="cnome" maxlength="40" autocomplete="off" required></label>
+    <label>Quantas músicas<input id="cqtd" type="number" min="1" max="100" value="10" required></label>
+    <button class="key red">Criar convite</button>
+  </form>
+  <div id="cpronto" hidden>
+    <p id="cde"></p><input id="clink" readonly aria-label="Link do convite">
+    <div><button id="ccopia" class="key red">Copiar link</button><button id="coutro" class="key">Criar outro</button></div>
+  </div>
+  <p id="cerro" role="alert" hidden></p>
+  <div id="clista"></div>
+  <button id="cfecha" class="key">Fechar</button>
+</dialog>
 
 <script src="tab.js"></script>
 <script src="estica.js"></script>
@@ -264,7 +287,17 @@ const EX='exemplos' in document.body.dataset;
 const PUB=document.body.dataset.horas||EX,minhas=l=>{try{if(l)localStorage.setItem('minhas',JSON.stringify(l));return JSON.parse(localStorage.getItem('minhas'))||[]}catch{return l||[]}};
 // A página pode morar em outro endereço (API) e pedir uma senha pra enviar.
 const API=document.body.dataset.api||'';let senha='';try{senha=PUB&&localStorage.getItem('senha')||''}catch{}
-const tranca=()=>{const on=!!PUB&&'senha' in document.body.dataset&&!senha;$('entra').hidden=!on;$('pick').hidden=on;return on};
+// Quem abre pode ser o dono (senha), um convidado (convite, com um número de músicas) ou alguém testando sem nada.
+let eu=null,pede=false;const TESTE=+document.body.dataset.teste||0,comSenha=()=>senha?{headers:{'X-Senha':encodeURIComponent(senha)}}:{};
+const tranca=()=>{const falta=!!PUB&&!senha,on=falta&&('senha' in document.body.dataset||pede);
+  $('entra').hidden=!on;$('pick').hidden=on;$('tenho').hidden=!falta||!TESTE;$('tenho').textContent=pede?'Testar sem convite':'Tenho um convite';return on};
+async function quemSou(){
+  if(PUB&&!EX&&senha)try{eu=await(await api('/api/eu',comSenha())).json()}catch(e){if(e.codigo===401)eu=null;else throw e}
+  else eu=null;
+  const n=eu?.restam,q=n>=0?n>1?`Restam ${n} músicas no seu convite.`:n?'Resta 1 música no seu convite.':'Seu convite já usou todas as músicas.':!eu&&TESTE&&!senha?TESTE>1?`Você pode testar ${TESTE} músicas por dia.`:'Você pode testar 1 música por dia.':'';
+  for(const p of document.querySelectorAll('.resta')){p.textContent=q;p.hidden=!q}
+  $('bconv').hidden=eu?.tipo!=='dono';if(!$('bconv').hidden)$('blib').hidden=false;
+}
 if(PUB){
   document.querySelector('.aba[data-v=tab]').remove();$('mins').textContent=document.body.dataset.minutos;
   $('priv').textContent='Tudo é apagado depois de '+PUB+' horas. Envie só música que você pode usar.';
@@ -351,7 +384,7 @@ async function refresh(){
     const l=await Promise.all(minhas().map(id=>api('/api/songs/'+id).then(r=>r.json()).catch(e=>e.codigo===404?null:{id,name:'Música',status:'queued'})));
     songs=l.filter(Boolean);minhas(songs.map(s=>s.id));
   }else songs=await(await api('/api/songs')).json();
-  $('blib').hidden=!songs.length;
+  $('blib').hidden=!songs.length&&eu?.tipo!=='dono';
   $('llista').replaceChildren(...songs.map(s=>{
     const d=document.createElement('div'),b=document.createElement('button'),x=document.createElement('button');
     d.className='mus';b.className='key nome';b.textContent=s.name+(s.status==='done'?'':s.status==='error'?' (falhou)':' (separando)');b.title=s.name;b.setAttribute('aria-current',s.id===cur);
@@ -690,7 +723,7 @@ async function load(s,my){
 
 async function upload(f){
   if(!f)return;say('');
-  const h=PUB?{headers:{'X-Senha':encodeURIComponent(senha)}}:{};
+  const h=PUB?comSenha():{};
   if(PUB)try{
     if(tranca()){view('drop');throw Error('Digite a senha primeiro.')}
     if(f.size>document.body.dataset.mb*2**20)throw Error('O arquivo passa de '+document.body.dataset.mb+' MB.');
@@ -698,7 +731,7 @@ async function upload(f){
   }catch(e){$('file').value='';return say(e.message)}
   const fd=new FormData();fd.append('file',f);
   $('add').disabled=$('pick').disabled=true;
-  try{const s=await(await api('/api/songs',{method:'POST',body:fd,...h})).json();if(PUB)minhas([s.id,...minhas()]);await refresh();await open(s.id)}
+  try{const s=await(await api('/api/songs',{method:'POST',body:fd,...h})).json();if(PUB){minhas([s.id,...minhas()]);quemSou().catch(()=>{})}await refresh();await open(s.id)}
   catch(e){say(e.message)}
   $('add').disabled=$('pick').disabled=false;$('file').value='';
 }
@@ -729,11 +762,51 @@ $('mix').onclick=async()=>{
   catch(e){say('Não consegui gerar o mix. '+e.message)}
   b.disabled=!ready;b.textContent='Baixar';
 };
+async function entrar(x){
+  const era=senha;senha=x;say('');
+  try{await api('/api/eu',comSenha())}catch(e){senha=era;if(era)try{localStorage.setItem('senha',era)}catch{}tranca();throw e}
+  try{localStorage.setItem('senha',senha)}catch{}pede=false;tranca();await quemSou();
+}
 tranca();$('entra').onsubmit=async e=>{
-  e.preventDefault();senha=$('senha').value;say('');
-  try{await api('/api/pode',{headers:{'X-Senha':encodeURIComponent(senha)}})}catch(x){if(!x.codigo)senha='';if(!senha)return say(x.message)}
-  try{localStorage.setItem('senha',senha)}catch{}$('senha').value='';tranca();$('pick').focus();
+  e.preventDefault();try{await entrar($('senha').value);$('senha').value='';$('pick').focus()}catch(x){say(x.message)}
 };
+$('tenho').onclick=()=>{pede=!pede;say('');tranca();(pede?$('senha'):$('pick')).focus()};
+// O link do convite traz o código depois do #, que o navegador não manda pro servidor. Ele sai do endereço logo que é lido.
+async function chegar(){
+  const c=PUB&&!EX&&new URLSearchParams(location.hash.slice(1)).get('convite');
+  if(c)history.replaceState(null,'',location.pathname+location.search);
+  await quemSou();
+  if(c&&eu?.tipo==='dono')say('Este navegador já está com a sua senha de dono, então o convite não foi usado aqui.');
+  else if(c)await entrar(c);
+}
+addEventListener('hashchange',()=>chegar().catch(e=>say(e.message)));
+// Convites: só o dono vê.
+function mostra(d){
+  $('clista').replaceChildren(...d.convites.map(c=>{
+    const l=document.createElement('div'),n=document.createElement('span'),q=document.createElement('small'),x=document.createElement('button');
+    n.textContent=c.nome;q.textContent=c.usadas+' de '+c.limite+' usadas';x.className='key flat';x.textContent='Excluir';x.setAttribute('aria-label','Excluir o convite de '+c.nome);
+    x.onclick=()=>{if(confirm('Excluir o convite de '+c.nome+'? O link dele para de funcionar.'))convite('/'+c.id,{method:'DELETE'})};
+    l.append(n,q,x);return l;
+  }));
+  if(d.teste){const p=document.createElement('p');p.textContent=`Testes sem convite hoje: ${d.hoje} de ${d.teste}.`;$('clista').append(p)}
+}
+async function convite(url='',o={}){
+  $('cerro').hidden=true;
+  try{const d=await(await api('/api/convites'+url,{...o,headers:{...o.headers,...comSenha().headers}})).json();mostra(d);return d}
+  catch(e){$('cerro').textContent=e.message;$('cerro').hidden=false}
+}
+const passo=pronto=>{$('cnovo').hidden=pronto;$('cpronto').hidden=!pronto};
+$('bconv').onclick=()=>{fecha();passo(false);$('clista').replaceChildren();$('conv').showModal();convite()};
+$('cfecha').onclick=()=>$('conv').close();$('coutro').onclick=()=>{passo(false);$('cnome').focus()};
+$('conv').onclose=()=>{$('clink').value='';$('blib').focus()};
+$('cnovo').onsubmit=async e=>{
+  e.preventDefault();const nome=$('cnome').value.trim(),b=e.submitter;if(b)b.disabled=true;
+  const d=await convite('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome,limite:+$('cqtd').value})});if(b)b.disabled=false;
+  if(!d)return;
+  $('cde').textContent=`Convite de ${nome} pronto. Copie agora, porque o link não aparece de novo.`;$('clink').value=location.origin+location.pathname+'#convite='+d.codigo;
+  $('cnome').value='';$('ccopia').textContent='Copiar link';passo(true);$('ccopia').focus();
+};
+$('ccopia').onclick=async()=>{$('clink').select();try{await navigator.clipboard.writeText($('clink').value);$('ccopia').textContent='Copiado'}catch{$('ccopia').textContent='Use Ctrl+C'}};
 $('add').onclick=$('pick').onclick=()=>{fecha();$('file').click()};
 $('file').onchange=e=>upload(e.target.files[0]);
 $('play').onclick=toggle;$('vel').onchange=e=>{andamento(+e.target.value);$('play').focus()};$('wdel').onclick=()=>remove(cur);
@@ -743,7 +816,7 @@ addEventListener('dragover',e=>{e.preventDefault();if(!EX)document.body.classLis
 addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('over')});
 addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('over');if(!EX)upload(e.dataTransfer.files[0])});
 addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey||e.target.tagName==='SELECT')return;
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('select,dialog,input:not([type=range])'))return;
   if(e.key==='Escape'){const b=fecha();if(b)$(b).focus();else if(mode!=='mesa'){go('mesa');aba()}return}
   if(!ready)return;
   if(e.code==='Space'&&!e.target.closest('button:not([aria-selected=true]),a')){e.preventDefault();toggle()}
@@ -751,7 +824,7 @@ addEventListener('keydown',e=>{
   const t=e.key>='1'&&e.key<='9'&&tracks[+e.key-1];if(t){t.mute=!t.mute;mixer()}
 });
 montar(STEMS.map(([key,nome])=>({key,nome})));stage('mesa');enable(false);
-refresh().then(()=>open(songs[0]?.id)).catch(e=>say(e.message));
+chegar().catch(e=>say(e.message)).then(refresh).then(()=>open(songs[0]?.id)).catch(e=>say(e.message));
 }
 </script>
 </body>

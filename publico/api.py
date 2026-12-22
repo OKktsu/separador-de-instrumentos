@@ -2,9 +2,14 @@
 
 Quem separa é o worker.py, que pode rodar em outra máquina: ele busca trabalho aqui com uma senha.
 Não há contas. O endereço de cada música é um código impossível de adivinhar, guardado no navegador de quem enviou.
+
+Quem envia: o dono, com a SENHA_ENTRADA; convidados, com um convite que vale um número de músicas; e, se TESTE_DIA for
+maior que zero, qualquer pessoa, com um limite por visitante e outro somando todo mundo.
 """
 import asyncio
+import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
@@ -35,6 +40,8 @@ MAX_FILA = int(env("MAX_FILA", "30"))
 MAX_DISCO_GB = float(env("MAX_DISCO_GB", "20"))
 POR_VISITANTE = int(env("POR_VISITANTE", "2"))  # músicas ao mesmo tempo
 POR_DIA = int(env("POR_DIA", "10"))
+TESTE_DIA = int(env("TESTE_DIA", "0"))         # sem senha nem convite: músicas por dia, somando todo mundo
+TESTE_CADA = int(env("TESTE_CADA", "1"))       # e por visitante
 SUMIU = float(env("SUMIU", "90"))              # segundos sem notícia do worker até devolver a música pra fila
 TENTATIVAS = 2
 
@@ -50,8 +57,26 @@ chamada = {"vezes": 0, "quando": 0.0}
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 jobs: dict[str, dict] = {}
-visitas: dict[str, list[float]] = {}  # só na memória: some quando o programa reinicia
 trava = threading.RLock()
+ERROS, CASTIGO = 10, 600                      # tantas senhas erradas em tantos segundos, e o visitante espera
+erros: dict[str, list[float]] = {}
+
+
+def guardado(nome):
+    try:
+        return json.loads((DADOS / nome).read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def guardar(nome, dados):
+    tmp = DADOS / f"{nome}.tmp"
+    tmp.write_text(json.dumps(dados, ensure_ascii=False), "utf-8")
+    tmp.replace(DADOS / nome)
+
+
+visitas: dict[str, list[float]] = guardado("uso.json")       # quem enviou, e quando, nas últimas 24 horas
+convites: dict[str, dict] = guardado("convites.json")        # a chave é o resumo do código; o código não fica guardado
 ID = re.compile(r"[A-Za-z0-9_-]{22}")
 FAIXA = re.compile(r"[a-z]{1,12}(-\d)?")
 FORA = ("quem", "vez", "visto", "tentativas", "file")  # o visitante não precisa ver
@@ -93,10 +118,17 @@ def faxina():
         for pasta in DADOS.iterdir():  # sobra de uma exclusão que não terminou
             if ID.fullmatch(pasta.name) and pasta.name not in jobs and agora - pasta.stat().st_mtime > 3600:
                 shutil.rmtree(pasta, ignore_errors=True)
-        for ip, l in list(visitas.items()):
-            visitas[ip] = [t for t in l if agora - t < 86400]
-            if not visitas[ip]:
-                del visitas[ip]
+        for lista in (visitas, erros):
+            for quem, l in list(lista.items()):
+                novos = [t for t in l if agora - t < 86400]
+                if len(novos) == len(l):
+                    continue
+                if novos:
+                    lista[quem] = novos
+                else:
+                    del lista[quem]
+                if lista is visitas:
+                    guardar("uso.json", visitas)
 
 
 def chamar():
@@ -128,6 +160,7 @@ def soltar(j, erro):
 
 
 def falhar(j, erro):
+    devolver(j["quem"])
     j.update(status="error", error=erro, vez=None, quem=None)
     for f in (DADOS / j["id"]).iterdir():  # não guarda o som de quem falhou
         if f.name != "info.json":
@@ -149,8 +182,72 @@ ler_guardadas()
 threading.Thread(target=ronda, daemon=True).start()
 
 
-def senha_certa(request):
-    return not ENTRADA or hmac.compare_digest(unquote(request.headers.get("x-senha", "")).encode(), ENTRADA.encode())
+# ---------- quem está enviando ----------
+
+def resumo(codigo):
+    return hashlib.sha256(re.sub(r"[^a-z0-9]", "", codigo.lower()).encode()).hexdigest()
+
+
+def visitante(request):
+    """Um apelido para o IP: dá para contar os envios sem guardar o endereço de ninguém."""
+    ip = request.client.host if request.client else ""
+    try:
+        n = ipaddress.ip_address(ip)
+        if n.version == 6:  # uma casa só costuma ter um /64 inteiro
+            ip = str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    except ValueError:
+        pass
+    return hmac.new(SENHA.encode(), ip.encode(), "sha256").hexdigest()[:20]
+
+
+async def quem_e(request, dono=False):
+    """Diz quem está pedindo: {"tipo", "chave"} e o convite, se houver. Recusa quem não pode."""
+    eu, senha = visitante(request), unquote(request.headers.get("x-senha", "")).strip()
+    if not ENTRADA and not dono:
+        return {"tipo": "livre", "chave": eu}
+    if senha:
+        if len([t for t in erros.get(eu, []) if time.time() - t < CASTIGO]) >= ERROS:
+            raise HTTPException(429, "Muitas senhas erradas. Espere 10 minutos.")
+        if ENTRADA and hmac.compare_digest(senha.encode(), ENTRADA.encode()):
+            return {"tipo": "dono", "chave": "dono"}
+        c = convites.get(resumo(senha))
+        if c and not dono:
+            return {"tipo": "convite", "chave": "convite:" + c["id"], "convite": c}
+        if not c:
+            erros.setdefault(eu, []).append(time.time())
+        await asyncio.sleep(1)  # deixa lento tentar adivinhar
+        raise HTTPException(401, "Senha ou convite errado.")
+    if TESTE_DIA and not dono:
+        return {"tipo": "teste", "chave": eu}
+    raise HTTPException(401, "Digite a senha ou o convite.")
+
+
+def hoje(chave):
+    return len([t for t in visitas.get(chave, []) if time.time() - t < 86400])
+
+
+def contar(p):
+    if p["tipo"] == "convite":
+        p["convite"]["usadas"] += 1
+        guardar("convites.json", convites)
+        return
+    for chave in [p["chave"]] + ["teste"] * (p["tipo"] == "teste"):
+        visitas.setdefault(chave, []).append(time.time())
+    guardar("uso.json", visitas)
+
+
+def devolver(chave):
+    """A separação falhou: a pessoa ganha a vez de volta. O total de testes do dia não volta, porque a placa trabalhou."""
+    if not chave:
+        return
+    if chave.startswith("convite:"):
+        for c in convites.values():
+            if "convite:" + c["id"] == chave and c["usadas"]:
+                c["usadas"] -= 1
+                guardar("convites.json", convites)
+    elif visitas.get(chave):
+        visitas[chave].pop()
+        guardar("uso.json", visitas)
 
 
 @app.middleware("http")
@@ -159,19 +256,25 @@ async def cuidados(request: Request, call_next):
         origem = request.headers.get("origin")
         if origem and origem != ORIGEM and origem.split("://")[-1] != request.headers.get("host"):
             return JSONResponse({"detail": "Origem não permitida."}, 403)
-        if request.url.path == "/api/songs" and not senha_certa(request):
-            await asyncio.sleep(1)  # deixa lento tentar adivinhar
-            return JSONResponse({"detail": "Senha errada."}, 401)
+        if request.url.path == "/api/convites":  # só o dono, e um pedido pequeno
+            try:
+                await quem_e(request, dono=True)
+            except HTTPException as e:
+                return JSONResponse({"detail": e.detail}, e.status_code)
+            tam = request.headers.get("content-length", "")
+            if not tam.isdigit() or int(tam) > 1000:
+                return JSONResponse({"detail": "Pedido grande demais."}, 413)
         if request.url.path == "/api/songs":  # barra antes de receber o arquivo
+            try:
+                request.state.quem = await quem_e(request)
+                pode_enviar(request.state.quem)
+            except HTTPException as e:
+                return JSONResponse({"detail": e.detail}, e.status_code)
             tam = request.headers.get("content-length", "")
             if not tam.isdigit():
                 return JSONResponse({"detail": "Envio sem tamanho."}, 411)
             if int(tam) > MAX_MB * 2**20 + 10_000:
                 return JSONResponse({"detail": f"O arquivo passa de {MAX_MB} MB."}, 413)
-            try:
-                pode_enviar(request.client.host)
-            except HTTPException as e:
-                return JSONResponse({"detail": e.detail}, e.status_code)
     r = await call_next(request)
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "no-referrer"
@@ -181,11 +284,17 @@ async def cuidados(request: Request, call_next):
 
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=env("HOSTS", "localhost,127.0.0.1").split(","))
 if ORIGEM:
-    app.add_middleware(CORSMiddleware, allow_origins=[ORIGEM], allow_methods=["GET", "POST", "DELETE"], allow_headers=["X-Senha"], max_age=3600)
+    app.add_middleware(CORSMiddleware, allow_origins=[ORIGEM], allow_methods=["GET", "POST", "DELETE"], allow_headers=["X-Senha", "Content-Type"], max_age=3600)
 app.mount("/fontes", StaticFiles(directory=STATIC / "fontes"))
 
 
 # ---------- visitante ----------
+
+def entrada():
+    if not ENTRADA:
+        return ""
+    return f' data-teste="{TESTE_CADA}"' if TESTE_DIA else " data-senha"
+
 
 @app.get("/")
 def pagina():
@@ -193,7 +302,7 @@ def pagina():
         return RedirectResponse(SITE + "/")
     html = (STATIC / "index.html").read_text("utf-8")
     horas = f"{HORAS:g}"
-    html = html.replace('<body class="idle">', f'<body class="idle" data-horas="{horas}" data-minutos="{MAX_MINUTOS}" data-mb="{MAX_MB}"{" data-senha" if ENTRADA else ""}>')
+    html = html.replace('<body class="idle">', f'<body class="idle" data-horas="{horas}" data-minutos="{MAX_MINUTOS}" data-mb="{MAX_MB}"{entrada()}>')
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -211,53 +320,111 @@ def achar(sid, pronta=False):
     return j
 
 
-def pode_enviar(ip):
+def pode_enviar(p):
     with trava:
         andando = [j for j in jobs.values() if j["status"] in ("queued", "working")]
         if len(andando) >= MAX_FILA:
             raise HTTPException(503, "A fila está cheia agora. Tente de novo daqui a pouco.")
-        if sum(j["quem"] == ip for j in andando) >= POR_VISITANTE:
-            raise HTTPException(429, "Espere suas músicas terminarem antes de enviar outra.")
-        if len([t for t in visitas.get(ip, []) if time.time() - t < 86400]) >= POR_DIA:
+        if p["tipo"] == "convite":
+            c = p["convite"]
+            if c not in convites.values():
+                raise HTTPException(401, "Este convite não vale mais.")
+            if c["usadas"] >= c["limite"]:
+                raise HTTPException(429, f"Seu convite já usou as {c['limite']} músicas.")
+        elif p["tipo"] == "teste":
+            if hoje(p["chave"]) >= TESTE_CADA:
+                raise HTTPException(429, "Você já fez seu teste de hoje. Volte amanhã.")
+            if hoje("teste") >= TESTE_DIA:
+                raise HTTPException(429, "Os testes de hoje acabaram. Volte amanhã.")
+        elif hoje(p["chave"]) >= POR_DIA:
             raise HTTPException(429, f"O limite é de {POR_DIA} músicas por dia.")
+        if sum(j["quem"] == p["chave"] for j in andando) >= POR_VISITANTE:
+            raise HTTPException(429, "Espere suas músicas terminarem antes de enviar outra.")
     if sum(f.stat().st_size for f in DADOS.rglob("*") if f.is_file()) > MAX_DISCO_GB * 2**30:
         raise HTTPException(503, "O servidor está sem espaço agora. Tente mais tarde.")
 
 
 @app.get("/api/limites")
 def limites():
-    return {"horas": HORAS, "minutos": MAX_MINUTOS, "mb": MAX_MB, "senha": bool(ENTRADA)}
+    return {"horas": HORAS, "minutos": MAX_MINUTOS, "mb": MAX_MB, "senha": bool(ENTRADA) and not TESTE_DIA, "teste": TESTE_CADA if ENTRADA and TESTE_DIA else 0}
 
 
 @app.get("/api/pode")
 async def pode(request: Request):
     """A página pergunta antes de subir o arquivo, pra pessoa não esperar o envio à toa."""
-    if not senha_certa(request):
-        await asyncio.sleep(1)
-        raise HTTPException(401, "Senha errada.")
-    pode_enviar(request.client.host)
+    pode_enviar(await quem_e(request))
     return {"ok": True}
+
+
+@app.get("/api/eu")
+async def eu(request: Request):
+    p = await quem_e(request)
+    d = {"tipo": p["tipo"]}
+    if p["tipo"] == "convite":
+        d["restam"] = max(0, p["convite"]["limite"] - p["convite"]["usadas"])
+    return d
+
+
+# ---------- convites (só o dono) ----------
+
+LETRAS = "abcdefghjkmnpqrstuvwxyz23456789"  # sem as que se confundem
+
+
+def lista_de_convites():
+    itens = sorted(convites.values(), key=lambda c: -c["criado"])
+    return {"convites": [{k: c[k] for k in ("id", "nome", "limite", "usadas")} for c in itens], "teste": TESTE_DIA, "hoje": hoje("teste")}
+
+
+@app.get("/api/convites")
+async def ver_convites(request: Request):
+    await quem_e(request, dono=True)
+    return lista_de_convites()
+
+
+@app.post("/api/convites")
+def criar_convite(d: dict):  # quem pede já foi conferido em cuidados()
+    nome, limite = str(d.get("nome", "")).strip()[:40], d.get("limite")
+    if not nome or type(limite) is not int or not 1 <= limite <= 100:
+        raise HTTPException(400, "Dê um nome e um número de músicas de 1 a 100.")
+    codigo = "-".join("".join(secrets.choice(LETRAS) for _ in range(4)) for _ in range(3))
+    with trava:
+        if len(convites) >= 100:
+            raise HTTPException(400, "Já são 100 convites. Exclua algum antes.")
+        convites[resumo(codigo)] = {"id": secrets.token_hex(4), "nome": nome, "limite": limite, "usadas": 0, "criado": time.time()}
+        guardar("convites.json", convites)
+        return {"codigo": codigo, **lista_de_convites()}
+
+
+@app.delete("/api/convites/{cid}")
+async def excluir_convite(cid: str, request: Request):
+    await quem_e(request, dono=True)
+    with trava:
+        for k, c in list(convites.items()):
+            if c["id"] == cid:
+                del convites[k]
+        guardar("convites.json", convites)
+        return lista_de_convites()
 
 
 @app.post("/api/songs")
 def enviar(request: Request, file: UploadFile = File(...)):
-    ip = request.client.host
+    p = request.state.quem
     nome = Path((file.filename or "musica").replace("\\", "/")).name
     ext = Path(nome).suffix.lower()
     ext = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".bin"
     sid = secrets.token_urlsafe(16)
     job = {"id": sid, "name": Path(nome).stem[:120] or "musica", "file": f"original{ext}", "status": "queued", "progress": 0,
-           "created": time.time(), "quem": ip, "vez": None, "visto": 0, "tentativas": 0}
+           "created": time.time(), "quem": p["chave"], "vez": None, "visto": 0, "tentativas": 0}
     pasta = DADOS / sid
     pasta.mkdir()
     try:
         with open(pasta / job["file"], "wb") as out:
             shutil.copyfileobj(file.file, out, 2**20)
         with trava:  # confere de novo: outro envio pode ter entrado enquanto este subia
-            pode_enviar(ip)
-            visitas.setdefault(ip, []).append(time.time())
+            pode_enviar(p)
             jobs[sid] = job
             salvar(job)
+            contar(p)
     except BaseException:
         jobs.pop(sid, None)
         shutil.rmtree(pasta, ignore_errors=True)

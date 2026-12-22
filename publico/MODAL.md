@@ -36,7 +36,7 @@ Se aparecer *TLS certificate verification failed*, o antivírus está conferindo
 
 A primeira vez demora, porque ele monta tudo e baixa os modelos. No fim aparece o endereço da API, terminado em `.modal.run`.
 
-Abra esse endereço: o site já funciona nele, com a senha.
+Abra esse endereço: o site já funciona nele, com a senha. Em *Minhas músicas > Convites* você cria links para outras pessoas usarem.
 
 ## 5. Página no GitHub Pages (opcional)
 
@@ -53,5 +53,6 @@ Isso cria a pasta `docs`. Envie para o GitHub e, em *Settings > Pages*, escolha 
 - **Gasto:** acompanhe em https://modal.com/settings/usage.
 - **Erros:** `modal app logs separador`
 - **Desligar tudo:** `modal app stop separador`
+- **Teste aberto:** `TESTE_DIA`, em `modal_app.py`, libera algumas músicas por dia para quem não tem senha nem convite.
 - **Placa e limites:** ficam no começo e nas imagens de `modal_app.py`.
 - **Envio lento:** o Modal corta pedidos de mais de 150 segundos. Por isso o limite aqui é de 60 MB.

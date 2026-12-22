@@ -36,7 +36,8 @@ def main():
     with urllib.request.urlopen(api + "/api/limites", timeout=120) as r:  # se ela dormia, demora um pouco
         lim = json.load(r)
     corpo = (f'<body class="idle" data-api="{html.escape(api)}" data-horas="{lim["horas"]:g}" '
-             f'data-minutos="{lim["minutos"]}" data-mb="{lim["mb"]}"{" data-senha" if lim["senha"] else ""}>')
+             f'data-minutos="{lim["minutos"]}" data-mb="{lim["mb"]}"{" data-senha" if lim["senha"] else ""}'
+             + (f' data-teste="{lim["teste"]}"' if lim.get("teste") else "") + ">")
     monta(corpo, destino)
     print("Página pronta em", destino)
 
