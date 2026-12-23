@@ -48,11 +48,12 @@ Ponha a API atrás de um proxy com HTTPS e informe o endereço dele em `PROXY`, 
 | `SENHA_ENTRADA` | vazio | senha do dono, com 10 caracteres ou mais; sem ela, qualquer um envia |
 | `TESTE_DIA` / `TESTE_CADA` | 0 / 1 | com senha definida, músicas por dia para quem não tem senha nem convite: no total e por visitante. 0 deixa fechado |
 | `SITE` | vazio | endereço da página, se ela mora em outro lugar ([montar_site.py](montar_site.py)) |
+| `GALERIA` | vazio | endereço da pasta com as músicas de exemplo ([montar_exemplos.py](montar_exemplos.py)), que aparecem para todo mundo sem gastar envios |
 | `HOSTS` | localhost | endereços aceitos, separados por vírgula |
 
 ## Convites
 
-Quem entra com a senha do dono vê o botão **Convites** em *Minhas músicas*. Cada convite é um link que vale um número de músicas e pode ser excluído quando quiser. O servidor guarda só um resumo do código, então o link aparece uma vez.
+Quem entra com a senha do dono vê o botão **Convites** em *Músicas*. Cada convite é um link que vale um número de músicas e pode ser excluído quando quiser. O botão **Copiar link** mostra o link de novo quando alguém perde. O servidor guarda o código embaralhado com a `WORKER_SENHA`: se ela mudar, os links antigos continuam valendo, mas só voltam a poder ser copiados depois que a pessoa usar.
 
 Nenhuma senha fica no código nem no Git: elas são variáveis do servidor.
 

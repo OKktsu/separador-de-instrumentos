@@ -18,6 +18,7 @@ import shutil
 import threading
 import time
 import zipfile
+from html import escape
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -33,6 +34,7 @@ DADOS = Path(env("DADOS", Path(__file__).parent / "dados"))
 SENHA = env("WORKER_SENHA", "")
 ENTRADA = env("SENHA_ENTRADA", "")             # se definida, só quem sabe a senha envia música
 SITE = env("SITE", "").rstrip("/")             # endereço da página, quando ela mora em outro lugar
+GALERIA = env("GALERIA", "")                   # endereço das músicas de exemplo que aparecem para todo mundo
 HORAS = float(env("HORAS", "24"))              # depois disso tudo é apagado
 MAX_MB = int(env("MAX_MB", "100"))
 MAX_MINUTOS = int(env("MAX_MINUTOS", "10"))    # quem confere é o worker
@@ -76,7 +78,7 @@ def guardar(nome, dados):
 
 
 visitas: dict[str, list[float]] = guardado("uso.json")       # quem enviou, e quando, nas últimas 24 horas
-convites: dict[str, dict] = guardado("convites.json")        # a chave é o resumo do código; o código não fica guardado
+convites: dict[str, dict] = guardado("convites.json")        # a chave é o resumo do código; o código fica embaralhado
 ID = re.compile(r"[A-Za-z0-9_-]{22}")
 FAIXA = re.compile(r"[a-z]{1,12}(-\d)?")
 FORA = ("quem", "vez", "visto", "tentativas", "file")  # o visitante não precisa ver
@@ -184,8 +186,24 @@ threading.Thread(target=ronda, daemon=True).start()
 
 # ---------- quem está enviando ----------
 
+def limpa(codigo):
+    return re.sub(r"[^a-z0-9]", "", codigo.lower())
+
+
 def resumo(codigo):
-    return hashlib.sha256(re.sub(r"[^a-z0-9]", "", codigo.lower()).encode()).hexdigest()
+    return hashlib.sha256(limpa(codigo).encode()).hexdigest()
+
+
+def embaralha(cid, dados):
+    """Embaralha e desembaralha o código de um convite. Quem só tem o arquivo, sem a senha do servidor, não lê."""
+    chave = hmac.new(SENHA.encode(), f"convite:{cid}".encode(), "sha256").digest()
+    return bytes(a ^ b for a, b in zip(dados, chave))
+
+
+def codigo_de(chave, c):
+    """O código de um convite, para o dono copiar o link de novo. Vazio se ainda não foi guardado ou se a senha do servidor mudou."""
+    codigo = embaralha(c["id"], bytes.fromhex(c.get("cofre", ""))).decode("ascii", "ignore")
+    return "-".join(codigo[i:i + 4] for i in range(0, 12, 4)) if resumo(codigo) == chave else ""
 
 
 def visitante(request):
@@ -212,6 +230,10 @@ async def quem_e(request, dono=False):
             return {"tipo": "dono", "chave": "dono"}
         c = convites.get(resumo(senha))
         if c and not dono:
+            if not codigo_de(resumo(senha), c):  # convite antigo: aprende o código quando a pessoa usa
+                with trava:
+                    c["cofre"] = embaralha(c["id"], limpa(senha).encode()).hex()
+                    guardar("convites.json", convites)
             return {"tipo": "convite", "chave": "convite:" + c["id"], "convite": c}
         if not c:
             erros.setdefault(eu, []).append(time.time())
@@ -302,7 +324,8 @@ def pagina():
         return RedirectResponse(SITE + "/")
     html = (STATIC / "index.html").read_text("utf-8")
     horas = f"{HORAS:g}"
-    html = html.replace('<body class="idle">', f'<body class="idle" data-horas="{horas}" data-minutos="{MAX_MINUTOS}" data-mb="{MAX_MB}"{entrada()}>')
+    galeria = f' data-galeria="{escape(GALERIA)}"' if GALERIA else ""
+    html = html.replace('<body class="idle">', f'<body class="idle" data-horas="{horas}" data-minutos="{MAX_MINUTOS}" data-mb="{MAX_MB}"{galeria}{entrada()}>')
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
@@ -371,8 +394,8 @@ LETRAS = "abcdefghjkmnpqrstuvwxyz23456789"  # sem as que se confundem
 
 
 def lista_de_convites():
-    itens = sorted(convites.values(), key=lambda c: -c["criado"])
-    return {"convites": [{k: c[k] for k in ("id", "nome", "limite", "usadas")} for c in itens], "teste": TESTE_DIA, "hoje": hoje("teste")}
+    itens = sorted(convites.items(), key=lambda i: -i[1]["criado"])
+    return {"convites": [{**{k: c[k] for k in ("id", "nome", "limite", "usadas")}, "codigo": codigo_de(r, c)} for r, c in itens], "teste": TESTE_DIA, "hoje": hoje("teste")}
 
 
 @app.get("/api/convites")
@@ -390,7 +413,9 @@ def criar_convite(d: dict):  # quem pede já foi conferido em cuidados()
     with trava:
         if len(convites) >= 100:
             raise HTTPException(400, "Já são 100 convites. Exclua algum antes.")
-        convites[resumo(codigo)] = {"id": secrets.token_hex(4), "nome": nome, "limite": limite, "usadas": 0, "criado": time.time()}
+        cid = secrets.token_hex(4)
+        convites[resumo(codigo)] = {"id": cid, "nome": nome, "limite": limite, "usadas": 0, "criado": time.time(),
+                                    "cofre": embaralha(cid, limpa(codigo).encode()).hex()}
         guardar("convites.json", convites)
         return {"codigo": codigo, **lista_de_convites()}
 

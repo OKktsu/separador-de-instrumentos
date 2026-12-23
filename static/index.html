@@ -36,7 +36,7 @@ h1{font-size:30px;margin:0 auto 0 0;line-height:1.5;text-wrap:balance}h1 .tape{p
 #conv{width:min(480px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;border:0;border-radius:10px;padding:20px;background:var(--chapa-escura);color:var(--claro);font-size:18px}#conv::backdrop{background:#0d1a21b3}
 #conv[open],#conv form,#cpronto,#clista{display:grid;gap:12px}#conv h2{margin:0;font-size:28px;line-height:1.1}#conv p{margin:0;text-wrap:pretty}
 #conv label{display:grid;gap:4px}#conv input{font:500 18px/1 "Barlow Condensed","Arial Narrow",sans-serif;height:44px;width:100%;min-width:0;padding:0 12px;border:0;border-radius:5px;background:#fff;color:var(--escuro)}
-#cpronto div{display:flex;gap:8px}#cpronto .key{flex:1}#clista div{display:flex;align-items:center;gap:10px}#clista span{flex:1;min-width:0;overflow-wrap:anywhere}#clista small{font-size:16px;color:#c9d6dc;white-space:nowrap}
+#cpronto div{display:flex;gap:8px}#cpronto .key{flex:1}#clista div{display:flex;align-items:center;gap:10px}#clista span{flex:1;min-width:0;overflow-wrap:anywhere}#clista small{display:block;font-size:16px;color:#c9d6dc}
 #msg{background:var(--botao);color:var(--claro);border-radius:6px;padding:12px 18px}
 
 #visor{flex:1 1 214px;min-height:214px;background:var(--visor);color:var(--claro);border:6px solid var(--chapa-escura);border-radius:10px;padding:14px 20px;display:grid}
@@ -112,7 +112,7 @@ canvas:first-child{opacity:.45}
 /* Janelinhas: músicas e downloads. */
 header{position:relative}
 #lib{position:absolute;right:0;top:calc(100% + 6px);z-index:9;width:min(560px,100%);max-height:70vh;overflow-y:auto;background:var(--chapa-escura);color:var(--claro);border-radius:8px;padding:14px;display:grid;gap:10px;box-shadow:0 14px 30px #0d1a2199}
-#llista{display:grid;gap:10px}.mus{display:flex;align-items:center;gap:10px}.mus .nome{flex:1;display:block;line-height:44px;text-align:left;overflow:hidden;text-overflow:ellipsis}.mus .nome[aria-current=true]{background:var(--fita)}
+#llista{display:grid;gap:10px}.sep{margin:4px 0 0}.mus{display:flex;align-items:center;gap:10px}.mus .nome{flex:1;display:block;line-height:44px;text-align:left;overflow:hidden;text-overflow:ellipsis}.mus .nome[aria-current=true]{background:var(--fita)}
 #menu{position:absolute;right:16px;bottom:70px;width:max(100% - 32px,250px);background:var(--claro);color:var(--escuro);border-radius:7px;padding:8px;display:grid;gap:2px;box-shadow:0 14px 30px #0d1a2199;z-index:5}
 .item{font:600 18px/1.1 "Barlow Condensed","Arial Narrow",sans-serif;color:var(--escuro);background:none;border:0;border-radius:4px;padding:11px 10px;text-align:left;text-decoration:none;cursor:pointer}.item:hover{background:#dbe4e8}.item:disabled{opacity:.5;cursor:default}
 #menu p{margin:6px 10px 4px}#uma{display:flex;flex-wrap:wrap;gap:6px;padding:0 10px 8px}#uma a{color:var(--escuro);text-decoration:none;font-size:16px;padding:5px 9px}#uma a:hover{background:#f7eec8}
@@ -190,6 +190,7 @@ header{position:relative}
     <button id="pick" class="key">Escolher arquivo</button>
     <p class="resta" hidden></p>
     <button id="tenho" class="key flat" hidden>Tenho um convite</button>
+    <button id="ver" class="key flat" hidden>Ouvir um exemplo pronto</button>
     <p id="priv">Tudo roda no seu computador. A música não vai pra internet.</p>
   </div>
   <div class="say" id="work" hidden>
@@ -278,6 +279,8 @@ const $=id=>document.getElementById(id);
 // Na versão pública não há contas nem lista no servidor: este navegador lembra o código das músicas que enviou.
 // Na demonstração as músicas já vêm prontas ao lado da página, sem servidor.
 const EX='exemplos' in document.body.dataset;
+// Endereço das músicas de exemplo. No site com envio elas aparecem junto das músicas da pessoa, sem gastar nada do convite.
+const GAL=EX||document.body.dataset.galeria?new URL(document.body.dataset.galeria||'exemplos/',location.href).href:'';let prontas=[];
 const PUB=document.body.dataset.horas||EX,minhas=l=>{try{if(l)localStorage.setItem('minhas',JSON.stringify(l));return JSON.parse(localStorage.getItem('minhas'))||[]}catch{return l||[]}};
 // A página pode morar em outro endereço (API) e pedir uma senha pra enviar.
 const API=document.body.dataset.api||'';let senha='';try{senha=PUB&&localStorage.getItem('senha')||''}catch{}
@@ -296,6 +299,7 @@ if(PUB){
   document.querySelector('.aba[data-v=tab]').remove();$('mins').textContent=document.body.dataset.minutos;
   $('priv').textContent='Tudo é apagado depois de '+PUB+' horas. Envie só música que você pode usar.';
 }
+if(GAL)$('blib').textContent='Músicas';
 if(EX){$('blib').textContent='Outras músicas';$('add').hidden=$('dl').hidden=true}
 const STEMS=[['vocals','Voz','#e5412d'],['drums','Bateria','#f2b632'],['bass','Baixo','#4fb4e6'],['guitar','Guitarra','#ee86a9'],['piano','Piano','#b5a2ee'],['other','Resto','#6ccb8e']];
 const COR={...Object.fromEntries(STEMS.map(s=>[s[0],s[2]])),'drums-2':'#f9dc93','bass-2':'#a3daf5','guitar-2':'#f8c6d8'};
@@ -365,18 +369,23 @@ function dial(n,t,when){
 }
 
 async function api(url,opt){
-  if(EX)url=url.replace(/^\/api\/songs\/([^/]+)\/stems\/([^?]+).*/,'exemplos/$1/$2.mp3');
   let r;
-  try{r=await fetch(API+url,opt)}catch{throw Error(PUB?'O servidor não respondeu. Tente de novo daqui a pouco.':'O servidor não respondeu. Veja se a janela do programa continua aberta.')}
+  try{r=await fetch((url.startsWith('http')?'':API)+url,opt)}catch{throw Error(PUB?'O servidor não respondeu. Tente de novo daqui a pouco.':'O servidor não respondeu. Veja se a janela do programa continua aberta.')}
   if(PUB&&r.status===401){senha='';try{localStorage.removeItem('senha')}catch{}tranca();view('drop')}
   if(!r.ok){let d;try{d=(await r.json()).detail}catch{}throw Object.assign(Error(typeof d==='string'?d:'Algo deu errado (erro '+r.status+').'),{codigo:r.status})}
   return r;
 }
+async function exemplos(){
+  if(GAL&&!prontas.length)prontas=(await(await api(GAL+'lista.json',EX?{}:{signal:AbortSignal.timeout(6000)})).json()).map(s=>({...s,base:GAL+s.id+'/'}));
+}
+// A primeira música da própria pessoa. Só na página de exemplos eles abrem sozinhos.
+const primeira=()=>songs.find(s=>EX||!s.base)?.id;
 async function refresh(){
-  if(EX){if(!songs.length)songs=await(await api('exemplos/lista.json')).json()}
+  if(EX){await exemplos();songs=prontas}
   else if(PUB){
+    const ex=exemplos().catch(()=>{});  // sem os exemplos o resto do site continua funcionando
     const l=await Promise.all(minhas().map(id=>api('/api/songs/'+id).then(r=>r.json()).catch(e=>e.codigo===404?null:{id,name:'Música',status:'queued'})));
-    songs=l.filter(Boolean);minhas(songs.map(s=>s.id));
+    const m=l.filter(Boolean);minhas(m.map(s=>s.id));await ex;songs=[...m,...prontas];$('ver').hidden=!prontas.length;
   }else songs=await(await api('/api/songs')).json();
   $('blib').hidden=!songs.length&&eu?.tipo!=='dono';
   $('llista').replaceChildren(...songs.map(s=>{
@@ -384,13 +393,15 @@ async function refresh(){
     d.className='mus';b.className='key nome';b.textContent=s.name+(s.status==='done'?'':s.status==='error'?' (falhou)':' (separando)');b.title=s.name;b.setAttribute('aria-current',s.id===cur);
     b.onclick=()=>{fecha();$('blib').focus();if(s.id!==cur){say('');open(s.id)}};
     x.className='key flat';x.textContent='Excluir';x.setAttribute('aria-label','Excluir '+s.name);x.disabled=s.status!=='done'&&s.status!=='error';x.onclick=()=>remove(s.id);
-    d.append(b);if(!EX)d.append(x);return d;
+    d.append(b);if(!s.base)d.append(x);return d;
   }));
+  const k=EX?-1:songs.findIndex(s=>s.base);
+  if(k>=0){const p=document.createElement('p');p.className='sep';p.textContent='Exemplos prontos';$('llista').children[k].before(p)}
 }
 function view(id,name){
   for(const s of ['drop','work','lanes'])$(s).hidden=s!==id;
   $('title').textContent=name||'Separador de instrumentos';$('h1').classList.toggle('longo',(name||'').length>24);
-  stage(mode);$('dl').disabled=id!=='lanes';
+  stage(mode);$('dl').disabled=id!=='lanes';if(id!=='lanes')$('cred').hidden=true;
   document.body.classList.toggle('idle',id!=='lanes');
 }
 function enable(on){
@@ -553,6 +564,8 @@ const abre=(b,m)=>{const vai=$(m).hidden;fecha();$(m).hidden=!vai;$(b).setAttrib
 addEventListener('pointerdown',e=>{if(!e.target.closest('#lib,#menu,#blib,#dl'))fecha()},true);
 $('blib').onclick=()=>{if(abre('blib','lib'))refresh().catch(e=>say(e.message))};
 $('dl').onclick=()=>{
+  // Dos exemplos dá pra baixar o mix. As faixas soltas moram em outro site.
+  const ex=!!songs.find(s=>s.id===cur)?.base;for(const e of [$('zip'),$('uma'),$('uma').previousElementSibling])e.hidden=ex;
   $('mix').disabled=!ready;$('zip').href=`${API}/api/songs/${cur}/zip`;
   $('uma').replaceChildren(...tracks.map(t=>{const a=document.createElement('a');a.className='tape';a.textContent=t.name;a.href=`${API}/api/songs/${cur}/stems/${t.key}?download=1`;return a}));
   abre('dl','menu');
@@ -660,7 +673,7 @@ async function open(id){
 }
 async function watch(id,my){
   let s;
-  try{s=EX?songs.find(s=>s.id===id):await(await api('/api/songs/'+id)).json()}
+  try{s=prontas.find(s=>s.id===id)||await(await api('/api/songs/'+id)).json()}
   catch(e){if(my===token){say(e.message);if(e.codigo===404)view('drop');else timer=setTimeout(()=>watch(id,my),4000)}return}
   if(my!==token)return;
   if(s.status==='done'){await refresh();if(my===token)await load(s,my);return}
@@ -690,7 +703,7 @@ async function load(s,my){
     if(!out){out=ctx.createGain();out.connect(dynNode(ctx,-.3)).connect(ctx.destination)}
   }
   montar(s.faixas);enable(false);
-  if(EX)credito(s);
+  if(s.base)credito(s);else $('cred').hidden=true;
   try{
     const m=JSON.parse(localStorage.getItem('mesa:'+s.id));
     if(m){master=m.master??1;for(const t of tracks){const x=m.t[t.key]||m.t[t.key.split('-')[0]];if(x)Object.assign(t,{vol:x.vol,mute:x.mute,solo:x.solo,fx:{...FX,...x.fx}})}}
@@ -706,8 +719,8 @@ async function load(s,my){
   const conta=(b,t)=>{tem+=b;if(t){todo+=t;n++}if(PUB&&my===token&&n===tracks.length)$('play').textContent=Math.min(99,Math.floor(tem/todo*100))+'%'};
   try{
     await Promise.all(tracks.map(async t=>{
-      const u=`/api/songs/${s.id}/stems/${t.key}`,pega=async u=>ctx.decodeAudioData(await baixa(u,conta));
-      const d=await(PUB?pega(u+'?leve=1').catch(e=>{if(my!==token||e.name!=='EncodingError')throw e;return pega(u)}):pega(u));
+      const u=s.base?s.base+t.key+'.mp3':`/api/songs/${s.id}/stems/${t.key}`,pega=async u=>ctx.decodeAudioData(await baixa(u,conta));
+      const d=await(PUB&&!s.base?pega(u+'?leve=1').catch(e=>{if(my!==token||e.name!=='EncodingError')throw e;return pega(u)}):pega(u));
       if(my===token)t.buf=d;
     }));
   }catch(e){if(my===token)say('Não consegui carregar as faixas. '+e.message);return}
@@ -732,7 +745,7 @@ async function upload(f){
 async function remove(id){
   const s=songs.find(x=>x.id===id);
   if(!s||!confirm('Excluir "'+s.name+'" e as faixas separadas? Não dá pra desfazer.'))return;
-  try{await api('/api/songs/'+id,{method:'DELETE'});localStorage.removeItem('mesa:'+id);if(id===cur)cur=null;await refresh();if(!cur){stage('mesa');await open(songs[0]?.id)}}catch(e){say(e.message)}
+  try{await api('/api/songs/'+id,{method:'DELETE'});localStorage.removeItem('mesa:'+id);if(id===cur)cur=null;await refresh();if(!cur){stage('mesa');await open(primeira())}}catch(e){say(e.message)}
 }
 function wav(buf){
   const n=buf.length,L=buf.getChannelData(0),R=buf.getChannelData(1),v=new DataView(new ArrayBuffer(44+n*4));
@@ -775,12 +788,18 @@ async function chegar(){
 }
 addEventListener('hashchange',()=>chegar().catch(e=>say(e.message)));
 // Convites: só o dono vê.
+const linkDe=codigo=>location.origin+location.pathname+'#convite='+codigo;
+async function copia(b,link){
+  try{await navigator.clipboard.writeText(link)}catch{return prompt('Copie o link:',link)}
+  b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar link',2000);
+}
 function mostra(d){
   $('clista').replaceChildren(...d.convites.map(c=>{
-    const l=document.createElement('div'),n=document.createElement('span'),q=document.createElement('small'),x=document.createElement('button');
-    n.textContent=c.nome;q.textContent=c.usadas+' de '+c.limite+' usadas';x.className='key flat';x.textContent='Excluir';x.setAttribute('aria-label','Excluir o convite de '+c.nome);
+    const l=document.createElement('div'),n=document.createElement('span'),q=document.createElement('small'),k=document.createElement('button'),x=document.createElement('button');
+    q.textContent=c.usadas+' de '+c.limite+' usadas';n.append(c.nome,q);
+    k.className='key';k.textContent='Copiar link';k.setAttribute('aria-label','Copiar o link de '+c.nome);k.hidden=!c.codigo;k.onclick=()=>copia(k,linkDe(c.codigo));x.className='key flat';x.textContent='Excluir';x.setAttribute('aria-label','Excluir o convite de '+c.nome);
     x.onclick=()=>{if(confirm('Excluir o convite de '+c.nome+'? O link dele para de funcionar.'))convite('/'+c.id,{method:'DELETE'})};
-    l.append(n,q,x);return l;
+    l.append(n,k,x);return l;
   }));
   if(d.teste){const p=document.createElement('p');p.textContent=`Testes sem convite hoje: ${d.hoje} de ${d.teste}.`;$('clista').append(p)}
 }
@@ -797,11 +816,12 @@ $('cnovo').onsubmit=async e=>{
   e.preventDefault();const nome=$('cnome').value.trim(),b=e.submitter;if(b)b.disabled=true;
   const d=await convite('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nome,limite:+$('cqtd').value})});if(b)b.disabled=false;
   if(!d)return;
-  $('cde').textContent=`Convite de ${nome} pronto. Copie agora, porque o link não aparece de novo.`;$('clink').value=location.origin+location.pathname+'#convite='+d.codigo;
+  $('cde').textContent=`Convite de ${nome} pronto. Agora é só mandar o link.`;$('clink').value=linkDe(d.codigo);
   $('cnome').value='';$('ccopia').textContent='Copiar link';passo(true);$('ccopia').focus();
 };
-$('ccopia').onclick=async()=>{$('clink').select();try{await navigator.clipboard.writeText($('clink').value);$('ccopia').textContent='Copiado'}catch{$('ccopia').textContent='Use Ctrl+C'}};
-$('add').onclick=$('pick').onclick=()=>{fecha();$('file').click()};
+$('ccopia').onclick=()=>{$('clink').select();copia($('ccopia'),$('clink').value)};
+$('add').onclick=$('pick').onclick=()=>{if(tranca()){open();$('senha').focus()}else{fecha();$('file').click()}};
+$('ver').onclick=()=>{say('');open(prontas[0].id)};
 $('file').onchange=e=>upload(e.target.files[0]);
 $('play').onclick=toggle;$('vel').onchange=e=>{andamento(+e.target.value);$('play').focus()};$('wdel').onclick=()=>remove(cur);
 // Sem trecho marcado, repete os 10 segundos a partir da agulha.
@@ -818,7 +838,7 @@ addEventListener('keydown',e=>{
   const t=e.key>='1'&&e.key<='9'&&tracks[+e.key-1];if(t){t.mute=!t.mute;mixer()}
 });
 montar(STEMS.map(([key,nome])=>({key,nome})));stage('mesa');enable(false);
-chegar().catch(e=>say(e.message)).then(refresh).then(()=>open(songs[0]?.id)).catch(e=>say(e.message));
+chegar().catch(e=>say(e.message)).then(refresh).then(()=>open(primeira())).catch(e=>say(e.message));
 }
 </script>
 </body>

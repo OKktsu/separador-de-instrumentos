@@ -36,7 +36,7 @@ Se aparecer *TLS certificate verification failed*, o antivírus está conferindo
 
 A primeira vez demora, porque ele monta tudo e baixa os modelos. No fim aparece o endereço da API, terminado em `.modal.run`.
 
-Abra esse endereço: o site já funciona nele, com a senha. Em *Minhas músicas > Convites* você cria links para outras pessoas usarem.
+Abra esse endereço: o site já funciona nele, com a senha. Em *Músicas > Convites* você cria links para outras pessoas usarem.
 
 ## 5. Página no GitHub Pages (opcional)
 

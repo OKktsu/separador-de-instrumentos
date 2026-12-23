@@ -23,6 +23,7 @@ def com(imagem, *arquivos):
 base = modal.Image.debian_slim(python_version="3.12")
 leve = com(base.pip_install("fastapi", "uvicorn", "python-multipart"), "publico/api.py", "static").env(
     {"STATIC": "/app/static", "DADOS": "/dados", "HOSTS": "*.modal.run", "MAX_MB": "60", "POR_DIA": "30",
+     "GALERIA": "https://okktsu.github.io/separador-de-instrumentos/exemplos/",
      "TESTE_DIA": "0"})  # músicas por dia para quem não tem senha nem convite; 0 deixa fechado
 # Os modelos entram na imagem: assim o worker acorda sem precisar baixar 1 GB toda vez.
 pesada = com(base, "requirements.txt").run_commands("pip install --no-cache-dir -r /app/requirements.txt")
